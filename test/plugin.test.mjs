@@ -12,6 +12,16 @@ import {
 import { applySettingsUpdate, normalizeSettings, DEFAULT_SETTINGS } from '../lib/settings.mjs'
 
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
+const PIXIV_ONLY = Object.fromEntries(Object.keys(DEFAULT_SETTINGS.sources).map((id) => [id, id === 'pixiv']))
+const pixivSettings = (extra = {}) => ({
+  defaultCount: 1,
+  blockWords: [],
+  blacklist: [],
+  excludeAI: false,
+  allowR18: false,
+  sources: PIXIV_ONLY,
+  ...extra,
+})
 
 function makeItem(pid, extra = {}) {
   return {
@@ -217,7 +227,10 @@ test('带空格「~来 2张可莉」走「来」指令；默认张数用于「~�
 })
 
 test('~来 不带参数：随机来 1 张，不发 tag', async () => {
-  const harness = createHarness({ pages: [[makeItem(2201)]] })
+  const harness = createHarness({
+    pages: [[makeItem(2201)]],
+    initial: { settings: pixivSettings() },
+  })
   await deliver(harness, '~来')
   assert.equal(harness.images.length, 1)
   const url = new URL(harness.fetch.calls[0].url)
@@ -287,13 +300,13 @@ test('图片后缀以实际内容为准：API 标 png 但返回 JPEG 时用 .jpg
   assert.equal(harness.images[0].image.contentType, 'image/jpeg')
 })
 
-test('图源接口失败重试后给出提示；参数不合法时直接提示不请求', async () => {
-  const fail = createHarness({ failApi: true })
+test('图源接口失败后给出提示；参数不合法时直接提示不请求', async () => {
+  const fail = createHarness({ failApi: true, initial: { settings: pixivSettings() } })
   await deliver(fail, '~来 初音未来')
   assert.equal(fail.images.length, 0)
   assert.equal(fail.replies.length, 1)
   assert.ok(fail.replies[0].text.includes('HTTP 503'))
-  assert.equal(fail.fetch.calls.length, 3)
+  assert.equal(fail.fetch.calls.length, 1)
 
   for (const [text, expected] of [
     ['~来6张初音未来', '一次最多来 5 张哦～'],
@@ -351,21 +364,33 @@ test('设置接口：读取默认值、保存归一化、校验错误', async ()
       excludeAI: true,
     },
   })
-  assert.deepEqual(saved, {
-    ok: true,
+  const savedExpected = {
+    ...DEFAULT_SETTINGS,
     defaultCount: 4,
     blockWords: ['R-18', '暴力', '猎奇'],
     blacklist: ['123', '456_2'],
     excludeAI: true,
+  }
+  assert.deepEqual(saved, {
+    ok: true,
+    ...savedExpected,
   })
   const reread = await getRoute.handler({})
   assert.deepEqual(reread, saved)
-  assert.deepEqual(harness.store.get('settings'), {
-    defaultCount: 4,
-    blockWords: ['R-18', '暴力', '猎奇'],
-    blacklist: ['123', '456_2'],
-    excludeAI: true,
-  })
+  assert.deepEqual(harness.store.get('settings'), savedExpected)
+
+  const r18 = await postRoute.handler({ body: { allowR18: true, sources: { pixiv: false, wallhaven: true } } })
+  assert.equal(r18.ok, true)
+  assert.equal(r18.allowR18, true)
+  assert.equal(r18.sources.pixiv, false)
+  assert.equal(r18.sources.wallhaven, true)
+  assert.equal(r18.sources.danbooru, true)
+  const badSources = await postRoute.handler({ body: { sources: [] } })
+  assert.deepEqual(badSources, { ok: false, error: '图源开关格式不对' })
+  const badSource = await postRoute.handler({ body: { sources: { pixiv: 'yes' } } })
+  assert.deepEqual(badSource, { ok: false, error: '图源开关「Pixiv（Lolicon）」格式不对' })
+  const badR18 = await postRoute.handler({ body: { allowR18: 'yes' } })
+  assert.deepEqual(badR18, { ok: false, error: 'R18 开关格式不对' })
 })
 
 test('解析与归一化单元测试', () => {
@@ -395,15 +420,18 @@ test('解析与归一化单元测试', () => {
   assert.deepEqual(url.searchParams.getAll('tag'), ['初音未来', '初音ミク'])
   assert.equal(buildLoliconUrl({ num: 0 }).searchParams.get('num'), '1')
   assert.equal(buildLoliconUrl({ num: 99 }).searchParams.get('num'), '20')
+  assert.equal(buildLoliconUrl({ r18: true }).searchParams.get('r18'), '1')
 
   assert.deepEqual(normalizeSettings({ defaultCount: 8, blockWords: 'a\n\nb,a ', blacklist: 'x 123 123', excludeAI: 1 }), {
     defaultCount: 1,
     blockWords: ['a', 'b'],
     blacklist: ['123'],
     excludeAI: false,
+    allowR18: false,
+    sources: DEFAULT_SETTINGS.sources,
   })
   assert.deepEqual(applySettingsUpdate(normalizeSettings({}), { defaultCount: 5 }), {
-    settings: { defaultCount: 5, blockWords: [], blacklist: [], excludeAI: false },
+    settings: { ...pixivSettings({ defaultCount: 1 }), defaultCount: 5, sources: DEFAULT_SETTINGS.sources },
   })
   assert.equal(applySettingsUpdate(normalizeSettings({}), []).error, '设置格式不对')
 })

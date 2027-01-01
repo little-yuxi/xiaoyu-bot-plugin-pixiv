@@ -1,25 +1,28 @@
 # 来点二次元 · xiaoyu-bot-plugin-pixiv
 
-小鱼机器人的独立取图插件：用 [Lolicon 公共接口](https://api.lolicon.app/) 随机或按标签来二次元图片。
+小鱼机器人的独立取图插件：用 **Pixiv（Lolicon）、Danbooru、Safebooru、yande.re、Konachan.net、Wallhaven、Safebooru.org、TBIB、nekosapi、nekos.life** 等免 Key 图源随机或按标签来二次元图片。
 
 - 插件 ID：`xiaoyubot.pixiv`
 - 显示名：**来点二次元**
 - npm 包名：`xiaoyu-bot-plugin-pixiv`
-- 版本：0.1.0
+- 版本：0.2.0
 - 许可证：Apache-2.0
 - 依赖：**零 npm 依赖**（只用 Node 内置模块），不需要配置 Key
 
 ## 功能
 
 - 指令：`~来3张初音未来`、`~来5张可莉`、`~来初音未来`（见 [COMMANDS.md](./COMMANDS.md)）
-- 一次 1–5 张，逐张发送；不写标签就随机来图
+- 一次 1–5 张，逐张发送；不写标签就从开启的图源里随机挑一个来图
 - 标签用空格分开，最多 3 个，按同时满足（AND）匹配
-- 固定 `r18=0`，不发 R18；可在设置页选择排除 AI 图
-- **10 分钟去重**：同一作品（pid）发过后 10 分钟内不会再发
-- 设置页可配置：默认张数、排除 AI 图、屏蔽词（标题/标签包含就跳过）、作品黑名单（pid 或 pid_页码）
-- 下载失败或图源返回异常时会换下一张；最多重试 3 次请求图源
-- 默认走 `i.pixiv.cat` 图片代理并并发下载，凑够张数就立刻返回（可用环境变量 `XIAOYU_PIXIV_PROXY` 换代理）
-- 图源目前为 Lolicon 公共接口，**无需 Key**；设置页「关于 Key」会说明以后若接入需要 Key 的图源时如何获取（现在不用填）
+- **10 个图源**，每个都能在设置页单独开关，默认全开；**都无需 Key**
+- 图源开关、R18 开关（默认关闭）、默认张数、排除 AI 图、屏蔽词、作品黑名单都在设置页里
+- 开了 R18 后，支持 R18 的图源只取 R18 图，仅 SFW 的源照常发 SFW；R18 图会按标签过滤幼态类内容（loli / shota / child 等），请确认已成年并遵守当地法律
+- 中文标签主要靠 Pixiv（Lolicon），其他源按英文标签搜；`cosplay` 可直接搜
+- 标签请求按图源顺序依次尝试（Pixiv 优先），没写标签时随机顺序；某个源失败会自动换下一个
+- **10 分钟去重**：同一来源的同一张作品发过后 10 分钟内不会再发（Pixiv 按 pid，其他源按 `源名:id`）
+- 下载失败或图源返回异常时会换下一张；Pixiv 同源最多重试 3 次请求
+- Pixiv 图默认走 `i.pixiv.cat` 图片代理并并发下载，凑够张数就立刻返回（可用环境变量 `XIAOYU_PIXIV_PROXY` 换代理）
+- 设置页「关于 Key」列了所有免 Key 图源；以后若接入需要 Key 的图源会在那里写清楚获取方式（现在不用填）
 
 ## 指令
 
@@ -53,12 +56,14 @@ cp -r /path/to/xiaoyu-bot-plugin-pixiv plugins/xiaoyubot.pixiv
 启用后，在控制台「插件」页找到「来点二次元」，点「设置」进入「来点二次元设置」：
 
 - 默认张数：1–5
+- 图源开关：10 个源逐个开关，默认全开
+- 允许 R18 内容：默认关闭；打开后支持 R18 的源只取 R18 图
 - 排除 AI 图：打开后请求图源时带 `excludeAI=true`，并再次过滤 `aiType > 0` 的条目
 - 屏蔽词：每行一个，大小写不敏感的包含匹配（匹配标题和标签）
 - 作品黑名单：每行一个 `pid` 或 `pid_页码`（例如 `12345678_2`）
-- 关于 Key：当前使用 Lolicon 公共接口，不需要 Key
+- 关于 Key：当前所有图源都不需要 Key
 
-设置保存在插件自己的 `storage`（key 为 `settings`）；10 分钟去重记录在 `storage` 的 `recent`（key 为 pid，值为发送时间戳）。
+设置保存在插件自己的 `storage`（key 为 `settings`）；10 分钟去重记录在 `storage` 的 `recent`（key 为 `pid` 或 `源名:id`，值为发送时间戳）。
 
 ## 实现
 
@@ -66,13 +71,22 @@ cp -r /path/to/xiaoyu-bot-plugin-pixiv plugins/xiaoyubot.pixiv
 index.mjs              插件入口：注册「来」指令、无空格 message 监听、设置页与设置 API
 lib/settings.mjs       设置默认值、解析/校验/归一化
 lib/lolicon.mjs        Lolicon API 请求、图片下载、文件名与 Content-Type
-lib/service.mjs        参数解析、过滤、去重、重试、发送流程
+lib/sources.mjs        多图源适配（10 个源）、图源开关、独立源标签/字段归一化与请求
+lib/service.mjs        参数解析、过滤、去重、多源回退/重试、发送流程
 lib/settings-page.mjs  设置页 HTML + JS
 plugin.json            插件清单
-test/plugin.test.mjs   node:test 测试
+test/plugin.test.mjs   node:test 测试（指令、设置、Pixiv 流程）
+test/sources.test.mjs  node:test 测试（多图源、R18 与设置开关）
 ```
 
-`~来` 的请求参数：`num`、`size=regular`、`r18=0`，可选 `excludeAI=true`，标签用重复 `tag=` 传递。图源响应字段：`pid`、`p`、`title`、`author`、`tags`、`r18`、`aiType`、`ext`、`urls.regular`。
+`~来` 发往 Pixiv（Lolicon）的请求参数：`num`、`size=regular`、`r18=0|1`（0 默认，1 仅在设置里开 R18 时）、可选 `excludeAI=true`、`proxy=i.pixiv.cat`，标签用重复 `tag=` 传递。其他源字段见 `lib/sources.mjs`：
+
+- Danbooru / Safebooru：`/posts.json`，`rating:general|explicit` + `order:score`
+- yande.re / Konachan.net：`/post.json`，`rating:safe|explicit`
+- Wallhaven：`/api/v1/search`，`purity=100`
+- Safebooru.org / TBIB：dapi `json=1`，`rating:safe|explicit`
+- nekosapi：`/v4/images/random`（rating + 可选 tags）
+- nekos.life：`/api/v2/img/<type>`（不支持标签）
 
 ## 测试
 
@@ -84,7 +98,7 @@ npm test
 
 ## 获取 Key 的说明
 
-当前版本**不需要 Key**，装好直接能用。以后如果接入需要 Key 的图源（比如 Pixiv 官方搜索），会在插件设置页的「关于 Key」里写清楚申请/获取步骤；现在这一栏只是说明，不用填写任何内容。
+当前版本**不需要 Key**，装好直接能用。所有图源都是公共免 Key 接口。以后如果接入需要 Key 的图源，会在插件设置页的「关于 Key」里写清楚申请/获取步骤；现在这一栏只是说明，不用填写任何内容。
 
 ---
 

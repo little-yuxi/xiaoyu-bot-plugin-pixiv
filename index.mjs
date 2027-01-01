@@ -16,7 +16,7 @@ async function safeHandle(ctx, message, rawArgs) {
 export default {
   setup(ctx) {
     ctx.command('来', {
-      description: '来点二次元图片（Lolicon）',
+      description: '来点二次元图片（多图源：Lolicon / Danbooru / Wallhaven 等）',
       usage: '~来3张初音未来 / ~来5张可莉',
       async handler(message, args) {
         await safeHandle(ctx, message, args)
