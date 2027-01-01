@@ -72,7 +72,7 @@ function jpegBytes(label) {
   return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(label)])
 }
 
-function createFetch({ pages = [[]], failPids = [], failApi = false, apiStatus = 503 } = {}) {
+function createFetch({ pages = [[]], failPids = [], timeoutPids = [], failApi = false, apiStatus = 503 } = {}) {
   const calls = []
   let apiIndex = 0
   async function fetchImpl(url, init) {
@@ -87,6 +87,9 @@ function createFetch({ pages = [[]], failPids = [], failApi = false, apiStatus =
     }
     const match = /img\/(\d+)\.jpg/.exec(String(url))
     const pid = match ? Number(match[1]) : 0
+    if (timeoutPids.includes(pid)) {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+    }
     if (failPids.includes(pid)) {
       return { ok: false, status: 502, headers: { get: () => null }, async arrayBuffer() { return Buffer.alloc(0) } }
     }
@@ -95,8 +98,8 @@ function createFetch({ pages = [[]], failPids = [], failApi = false, apiStatus =
   return { fetchImpl, calls }
 }
 
-function createHarness({ pages = [[]], failPids = [], failApi = false, initial = {} } = {}) {
-  const fetch = createFetch({ pages, failPids, failApi })
+function createHarness({ pages = [[]], failPids = [], timeoutPids = [], failApi = false, initial = {} } = {}) {
+  const fetch = createFetch({ pages, failPids, timeoutPids, failApi })
   const store = new Map(Object.entries(initial))
   const commands = new Map()
   const listeners = []
@@ -288,6 +291,33 @@ test('下载失败或返回非图片时换下一张', async () => {
   assert.equal(harness.images.length, 1)
   assert.equal(harness.images[0].image.filename, 'lolicon-5002-0.jpg')
   assert.equal(harness.fetch.calls.length, 4)
+})
+
+test('图片下载超时时提示真实原因，且不再整套重试 3 轮', async () => {
+  const harness = createHarness({
+    pages: [[makeItem(5201), makeItem(5202), makeItem(5203)]],
+    timeoutPids: [5201, 5202, 5203],
+    initial: { settings: pixivSettings() },
+  })
+  await deliver(harness, '~来 初音未来')
+  assert.equal(harness.images.length, 0)
+  assert.equal(harness.replies.length, 1)
+  assert.ok(harness.replies[0].text.includes('下载超时'))
+  assert.ok(harness.replies[0].text.includes('Pixiv'))
+  const apiCalls = harness.fetch.calls.filter((call) => call.url.startsWith('https://api.lolicon.app/'))
+  assert.equal(apiCalls.length, 1)
+})
+
+test('同一图源的作品全在去重期内时不反复请求', async () => {
+  const item = makeItem(3002)
+  const harness = createHarness({ pages: [[item]], initial: { settings: pixivSettings() } })
+  await deliver(harness, '~来 初音未来')
+  await deliver(harness, '~来 初音未来')
+  assert.equal(harness.images.length, 1)
+  assert.equal(harness.replies.length, 1)
+  assert.ok(harness.replies[0].text.includes('没找到没看过的图'))
+  const apiCalls = harness.fetch.calls.filter((call) => call.url.startsWith('https://api.lolicon.app/'))
+  assert.equal(apiCalls.length, 2)
 })
 
 test('图片后缀以实际内容为准：API 标 png 但返回 JPEG 时用 .jpg', async () => {

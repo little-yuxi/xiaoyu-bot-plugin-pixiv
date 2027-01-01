@@ -1,6 +1,6 @@
 {
   "name": "xiaoyu-bot-plugin-pixiv",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "来点二次元：Lolicon、Danbooru、Wallhaven 等多图源随机 / 标签取图插件，支持 1–5 张、图源与 R18 开关、10 分钟去重、屏蔽词与作品黑名单",
   "type": "module",
   "license": "Apache-2.0",
