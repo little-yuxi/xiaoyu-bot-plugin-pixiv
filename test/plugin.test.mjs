@@ -189,6 +189,7 @@ test('无空格「~来3张初音未来」：发 3 张、带 tag、不会重复�
   assert.equal(url.searchParams.get('num'), '8')
   assert.equal(url.searchParams.get('size'), 'regular')
   assert.equal(url.searchParams.get('r18'), '0')
+  assert.equal(url.searchParams.get('proxy'), 'i.pixiv.cat')
   assert.deepEqual(url.searchParams.getAll('tag'), ['初音未来'])
   assert.equal(harness.fetch.calls.length, 4)
   assert.deepEqual(Object.keys(clone(harness.store.get(RECENT_KEY))).sort(), ['1001', '1002', '1003'])
@@ -273,7 +274,7 @@ test('下载失败或返回非图片时换下一张', async () => {
   await deliver(harness, '~来 初音未来')
   assert.equal(harness.images.length, 1)
   assert.equal(harness.images[0].image.filename, 'lolicon-5002-0.jpg')
-  assert.equal(harness.fetch.calls.length, 3)
+  assert.equal(harness.fetch.calls.length, 4)
 })
 
 test('图片后缀以实际内容为准：API 标 png 但返回 JPEG 时用 .jpg', async () => {
