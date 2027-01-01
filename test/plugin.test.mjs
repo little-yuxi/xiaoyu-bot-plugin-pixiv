@@ -9,7 +9,7 @@ import {
   RECENT_KEY,
   RECENT_TTL_MS,
 } from '../lib/service.mjs'
-import { applySettingsUpdate, normalizeSettings, DEFAULT_SETTINGS } from '../lib/settings.mjs'
+import { applySettingsUpdate, normalizeSettings, normalizeProxyUrl, DEFAULT_SETTINGS } from '../lib/settings.mjs'
 
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
 const PIXIV_ONLY = Object.fromEntries(Object.keys(DEFAULT_SETTINGS.sources).map((id) => [id, id === 'pixiv']))
@@ -249,7 +249,7 @@ test('10 分钟内同一张作品不重复；过期后可以再发', async () =>
   await deliver(harness, '~来 初音未来')
   assert.equal(harness.images.length, 1)
   assert.equal(harness.replies.length, 1)
-  assert.ok(harness.replies[0].text.includes('没找到没看过的图'))
+  assert.ok(harness.replies[0].text.includes('这次没拿到图'))
   harness.store.set(RECENT_KEY, { 3001: Date.now() - RECENT_TTL_MS - 1000 })
   await deliver(harness, '~来 初音未来')
   assert.equal(harness.images.length, 2)
@@ -290,7 +290,7 @@ test('下载失败或返回非图片时换下一张', async () => {
   await deliver(harness, '~来 初音未来')
   assert.equal(harness.images.length, 1)
   assert.equal(harness.images[0].image.filename, 'lolicon-5002-0.jpg')
-  assert.equal(harness.fetch.calls.length, 4)
+  assert.equal(harness.fetch.calls.length, 3)
 })
 
 test('图片下载超时时提示真实原因，且不再整套重试 3 轮', async () => {
@@ -421,6 +421,36 @@ test('设置接口：读取默认值、保存归一化、校验错误', async ()
   assert.deepEqual(badSource, { ok: false, error: '图源开关「Pixiv（Lolicon）」格式不对' })
   const badR18 = await postRoute.handler({ body: { allowR18: 'yes' } })
   assert.deepEqual(badR18, { ok: false, error: 'R18 开关格式不对' })
+
+  const proxySaved = await postRoute.handler({ body: { proxyUrl: '127.0.0.1:7897' } })
+  assert.equal(proxySaved.ok, true)
+  assert.equal(proxySaved.proxyUrl, 'http://127.0.0.1:7897')
+  const badProxy = await postRoute.handler({ body: { proxyUrl: 'socks5://127.0.0.1:1080' } })
+  assert.deepEqual(badProxy, { ok: false, error: '代理地址要像 http://127.0.0.1:7897 这样' })
+  const badProxyType = await postRoute.handler({ body: { proxyUrl: 123 } })
+  assert.deepEqual(badProxyType, { ok: false, error: '代理地址格式不对' })
+  const proxyCleared = await postRoute.handler({ body: { proxyUrl: '' } })
+  assert.equal(proxyCleared.proxyUrl, '')
+})
+
+test('同一聊天上一波图还没发完时，再来一条会提示稍等', async () => {
+  const harness = createHarness({
+    pages: [[makeItem(7101), makeItem(7102)]],
+    initial: { settings: pixivSettings() },
+  })
+  const first = deliver(harness, '~来2张初音未来')
+  const second = deliver(harness, '~来2张初音未来')
+  await Promise.all([first, second])
+  assert.equal(harness.images.length, 2)
+  assert.equal(harness.replies.length, 1)
+  assert.ok(harness.replies[0].text.includes('上一波图还在来'))
+})
+
+test('设置页包含图片代理输入框', () => {
+  const harness = createHarness()
+  const html = harness.pagesList[0].html
+  assert.ok(html.includes('图片代理'))
+  assert.ok(html.includes('id="proxyUrl"'))
 })
 
 test('解析与归一化单元测试', () => {
@@ -458,10 +488,15 @@ test('解析与归一化单元测试', () => {
     blacklist: ['123'],
     excludeAI: false,
     allowR18: false,
+    proxyUrl: '',
     sources: DEFAULT_SETTINGS.sources,
   })
+  assert.equal(normalizeProxyUrl('127.0.0.1:7897'), 'http://127.0.0.1:7897')
+  assert.equal(normalizeProxyUrl('http://127.0.0.1:7897/'), 'http://127.0.0.1:7897')
+  assert.equal(normalizeProxyUrl(''), '')
+  assert.equal(normalizeProxyUrl('socks5://127.0.0.1:1080'), '')
   assert.deepEqual(applySettingsUpdate(normalizeSettings({}), { defaultCount: 5 }), {
-    settings: { ...pixivSettings({ defaultCount: 1 }), defaultCount: 5, sources: DEFAULT_SETTINGS.sources },
+    settings: { ...pixivSettings({ defaultCount: 1 }), defaultCount: 5, proxyUrl: '', sources: DEFAULT_SETTINGS.sources },
   })
   assert.equal(applySettingsUpdate(normalizeSettings({}), []).error, '设置格式不对')
 })

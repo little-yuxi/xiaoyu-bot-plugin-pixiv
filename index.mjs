@@ -2,7 +2,23 @@ import { getSettings, applySettingsUpdate, SETTINGS_KEY } from './lib/settings.m
 import { handleQuery, extractMessageRest } from './lib/service.mjs'
 import { settingsPageHtml } from './lib/settings-page.mjs'
 
+const busyChats = new Set()
+
+function chatKey(message) {
+  if (message?.groupId) return `g:${message.groupId}`
+  if (message?.userId) return `u:${message.userId}`
+  return ''
+}
+
 async function safeHandle(ctx, message, rawArgs) {
+  const key = chatKey(message)
+  if (key && busyChats.has(key)) {
+    try {
+      await ctx.reply(message, '上一波图还在来，等小鱼发完再试哦～')
+    } catch {}
+    return
+  }
+  if (key) busyChats.add(key)
   try {
     await handleQuery(ctx, message, rawArgs)
   } catch (err) {
@@ -10,6 +26,8 @@ async function safeHandle(ctx, message, rawArgs) {
     try {
       await ctx.reply(message, '图图出错啦，等会儿再试试吧～')
     } catch {}
+  } finally {
+    if (key) busyChats.delete(key)
   }
 }
 

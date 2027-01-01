@@ -274,7 +274,7 @@ test('nekos.life：支持无标签随机，不支持标签', async () => {
   assert.equal(env.images.length, 2)
   assert.equal(env.images[0].image.filename.endsWith('.png'), true)
   assert.equal(env.images[0].image.filename.startsWith('nekoslife-'), true)
-  assert.equal(env.calls.length, 4 + 4)
+  assert.equal(env.calls.length, 4 + 2)
 
   const tagged = makeEnv({
     initialSettings: settingsFor({ sources: allSources('nekoslife') }),
