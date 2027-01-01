@@ -1,0 +1,40 @@
+{
+  "name": "xiaoyu-bot-plugin-pixiv",
+  "version": "0.1.0",
+  "description": "来点二次元：Lolicon 随机 / 标签取图插件，支持 1–5 张、10 分钟去重、屏蔽词与作品黑名单",
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/little-yuxi/xiaoyu-bot-plugin-pixiv",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/little-yuxi/xiaoyu-bot-plugin-pixiv.git"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./plugin.json": "./plugin.json",
+    "./lib/*": "./lib/*"
+  },
+  "files": [
+    "index.mjs",
+    "lib",
+    "plugin.json",
+    "README.md",
+    "COMMANDS.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "keywords": [
+    "xiaoyu-bot",
+    "xiaoyu-bot-plugin",
+    "plugin",
+    "pixiv",
+    "lolicon",
+    "anime",
+    "image"
+  ],
+  "scripts": {
+    "test": "node --test"
+  }
+}
