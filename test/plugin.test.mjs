@@ -290,7 +290,25 @@ test('下载失败或返回非图片时换下一张', async () => {
   await deliver(harness, '~来 初音未来')
   assert.equal(harness.images.length, 1)
   assert.equal(harness.images[0].image.filename, 'lolicon-5002-0.jpg')
-  assert.equal(harness.fetch.calls.length, 3)
+  // 5001 的图床请求失败后会依次尝试三个镜像，都失败才换下一张作品
+  assert.equal(harness.fetch.calls.length, 5)
+})
+
+test('Pixiv 图床直连失败给出人话提示；冷却期内下一次直接跳过', async () => {
+  const harness = createHarness({
+    pages: [[makeItem(9201), makeItem(9202)]],
+    timeoutPids: [9201, 9202],
+    initial: { settings: pixivSettings() },
+  })
+  await deliver(harness, '~来 初音未来')
+  assert.equal(harness.images.length, 0)
+  assert.ok(harness.replies[0].text.includes('直连不了 Pixiv 图床'))
+  assert.ok(harness.replies[0].text.includes('图片代理'))
+  const apiCalls = () => harness.fetch.calls.filter((call) => call.url.startsWith('https://api.lolicon.app/')).length
+  assert.equal(apiCalls(), 1)
+  await deliver(harness, '~来 初音未来')
+  assert.equal(apiCalls(), 1)
+  assert.ok(harness.replies[1].text.includes('先跳过了'))
 })
 
 test('图片下载超时时提示真实原因，且不再整套重试 3 轮', async () => {

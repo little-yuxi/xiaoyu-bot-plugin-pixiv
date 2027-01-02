@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import plugin from '../index.mjs'
 import { DEFAULT_SETTINGS, normalizeSettings } from '../lib/settings.mjs'
 import { enabledSources, searchSource, shuffle } from '../lib/sources.mjs'
-import { searchAndDownload } from '../lib/service.mjs'
+import { searchAndDownload, SOURCE_COOLDOWN_MS } from '../lib/service.mjs'
 
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('img')])
@@ -43,6 +43,20 @@ function image(buffer, type = 'image/jpeg') {
     headers: { get: (name) => (name === 'content-type' ? type : null) },
     async arrayBuffer() {
       return buffer
+    },
+  }
+}
+
+function textResponse(text, status = 200, type = 'application/json') {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => (name === 'content-type' ? type : null) },
+    async text() {
+      return text
+    },
+    async json() {
+      return JSON.parse(text)
     },
   }
 }
@@ -368,4 +382,92 @@ test('无标签时随机排序；shuffle 与 searchSource 单元测试', async (
   const env = makeEnv({ routes: () => json({ data: [] }), initialSettings: settings })
   const result = await searchSource(env.ctx, 'wallhaven', { tags: [], count: 2, allowR18: false })
   assert.deepEqual(result, [])
+})
+
+test('图源 200 空响应当作没结果，不误报不是 JSON；HTML 仍报错', async () => {
+  const empty = makeEnv({
+    initialSettings: settingsFor({ sources: allSources('safebooruorg', 'tbib') }),
+    routes: () => textResponse(''),
+  })
+  await deliver(empty, '~来 初音未来')
+  assert.equal(empty.images.length, 0)
+  assert.equal(empty.calls.length, 2)
+  assert.ok(empty.replies[0].text.includes('没找到没看过的图'))
+  assert.ok(!empty.replies[0].text.includes('不是 JSON'))
+
+  const html = makeEnv({
+    initialSettings: settingsFor({ sources: allSources('tbib') }),
+    routes: () => textResponse('<html><body>Just a moment...</body></html>', 200, 'text/html'),
+  })
+  await deliver(html, '~来 初音未来')
+  assert.ok(html.replies[0].text.includes('图源返回的不是 JSON'))
+})
+
+test('图源失败后冷却跳过，冷却结束会重新尝试', async () => {
+  const settings = settingsFor({ sources: allSources('pixiv', 'wallhaven') })
+  const env = makeEnv({
+    initialSettings: settings,
+    routes: (url) => {
+      if (url.startsWith('https://api.lolicon.app/')) {
+        return { ok: false, status: 503, headers: { get: () => null }, async text() { return '' } }
+      }
+      if (url.startsWith('https://wallhaven.cc/api/v1/search')) return json({ data: [] })
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  const now = 1_800_000_000_000
+  const first = await searchAndDownload(env.ctx, { count: 1, tags: ['x'], settings, now })
+  assert.ok(first.errors.some((line) => line.startsWith('Pixiv（Lolicon） 请求失败')))
+  const pixivCalls = () => env.calls.filter((url) => url.startsWith('https://api.lolicon.app/')).length
+  assert.equal(pixivCalls(), 1)
+
+  const second = await searchAndDownload(env.ctx, { count: 1, tags: ['x'], settings, now: now + 1000 })
+  assert.deepEqual(second.skippedSources, ['Pixiv（Lolicon）'])
+  assert.equal(second.errors.length, 0)
+  assert.equal(pixivCalls(), 1)
+
+  await searchAndDownload(env.ctx, { count: 1, tags: ['x'], settings, now: now + SOURCE_COOLDOWN_MS + 1 })
+  assert.equal(pixivCalls(), 2)
+})
+
+test('Pixiv 图床超时自动换镜像，成功一个就停', async () => {
+  const settings = settingsFor({ sources: allSources('pixiv') })
+  const env = makeEnv({
+    initialSettings: settings,
+    routes: (url) => {
+      if (url.startsWith('https://api.lolicon.app/')) {
+        return json({
+          error: '',
+          data: [
+            {
+              pid: 9301,
+              p: 0,
+              uid: 1,
+              title: '换镜像测试',
+              author: '作者',
+              tags: ['cosplay'],
+              r18: false,
+              width: 1000,
+              height: 1000,
+              aiType: 0,
+              ext: 'jpg',
+              urls: { regular: 'https://i.pixiv.cat/img/9301.jpg' },
+            },
+          ],
+        })
+      }
+      if (url === 'https://i.pixiv.cat/img/9301.jpg') {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+      }
+      if (url === 'https://i.pixiv.re/img/9301.jpg') return image(JPEG)
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  await deliver(env, '~来 初音未来')
+  assert.equal(env.images.length, 1)
+  assert.equal(env.images[0].image.filename, 'lolicon-9301-0.jpg')
+  assert.deepEqual(
+    env.calls.filter((url) => url.includes('/img/9301.jpg')),
+    ['https://i.pixiv.cat/img/9301.jpg', 'https://i.pixiv.re/img/9301.jpg'],
+  )
 })

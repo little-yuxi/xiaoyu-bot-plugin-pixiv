@@ -1,7 +1,7 @@
 {
   "id": "xiaoyubot.pixiv",
   "name": "来点二次元",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "apiVersion": 1,
   "description": "来点二次元图片：Lolicon、Danbooru、Wallhaven 等 10 个免 Key 图源，随机或按标签来图，最多 5 张，10 分钟去重，可开关图源与 R18，支持屏蔽词与作品黑名单",
   "author": "XiaoyuBot",
